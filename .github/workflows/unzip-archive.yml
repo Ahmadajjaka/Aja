@@ -1,77 +1,66 @@
 
-name: فك ضغط أرشيف خردوات المامو
+name: Extract MAMO Project
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  unzip:
+  extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
     steps:
-      - name: تنزيل المستودع
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: فك ضغط ZIP بأمان
+      - name: Extract and validate
         run: |
-          python3 <<'PY'
+          set -e
+          python3 - <<'PY'
+          from zipfile import ZipFile
           from pathlib import Path
-          from zipfile import ZipFile, BadZipFile
           import stat
 
           archive = Path("خردوات-المامو.zip")
           output = Path("extracted").resolve()
+          if not archive.exists():
+              raise SystemExit("Original ZIP not found")
+
           output.mkdir(parents=True, exist_ok=True)
+          count = 0
 
-          if not archive.is_file():
-              raise SystemExit("ملف ZIP غير موجود")
+          with ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (output / item.filename).resolve()
+                  if target != output and output not in target.parents:
+                      raise SystemExit("Unsafe ZIP path")
+                  if stat.S_ISLNK(item.external_attr >> 16):
+                      raise SystemExit("Symbolic link rejected")
+                  if item.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                      continue
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(item) as src, open(target, "wb") as dst:
+                      while True:
+                          data = src.read(1024 * 1024)
+                          if not data:
+                              break
+                          dst.write(data)
+                  count += 1
 
-          try:
-              with ZipFile(archive) as z:
-                  count = 0
-
-                  for info in z.infolist():
-                      target = (output / info.filename).resolve()
-
-                      if target != output and output not in target.parents:
-                          raise SystemExit("مسار استخراج غير آمن")
-
-                      mode = info.external_attr >> 16
-                      if stat.S_ISLNK(mode):
-                          raise SystemExit("تم رفض رابط رمزي")
-
-                      if info.is_dir():
-                          target.mkdir(parents=True, exist_ok=True)
-                          continue
-
-                      target.parent.mkdir(parents=True, exist_ok=True)
-
-                      with z.open(info) as src, open(target, "wb") as dst:
-                          while True:
-                              chunk = src.read(1024 * 1024)
-                              if not chunk:
-                                  break
-                              dst.write(chunk)
-
-                      count += 1
-
-              if count == 0:
-                  raise SystemExit("الأرشيف لا يحتوي ملفات")
-
-              print(f"تم استخراج {count} ملف بنجاح")
-
-          except BadZipFile:
-              raise SystemExit("ملف ZIP تالف أو غير صالح")
+          if count == 0:
+              raise SystemExit("No files extracted")
+          print(f"Extracted {count} files")
           PY
 
-      - name: تنزيل الملفات المستخرجة
-        uses: actions/upload-artifact@v4
-        with:
-          name: mamo-extracted-files
-          path: extracted/
-          if-no-files-found: error
-          retention-days: 7
+      - name: Commit extracted files and remove ZIP
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A extracted/
+          git rm -- "خردوات-المامو.zip"
+          git commit -m "Add extracted MAMO project and remove ZIP"
+          git push
