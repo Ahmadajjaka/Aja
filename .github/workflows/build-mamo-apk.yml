@@ -36,7 +36,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-       - name: Configure Android SDK
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -e
@@ -55,11 +55,6 @@ jobs:
           set -e
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"
-
-      - name: Install Android SDK 36.1 and Build Tools
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
